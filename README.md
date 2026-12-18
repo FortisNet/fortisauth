@@ -55,3 +55,17 @@ The example omits transport and enrollment. Read the [protocol and deployment no
 ## Integrations
 
 See the [integration and review guide](docs/integration.md) for Node OS and Node registration, QR pairing and the optional FortisWire service JWT. To run the OpenSSL 3 adapter tests, configure with `-DFORTISAUTH_TEST_SERVICE_TOKEN=ON`, build both `fortisauth_tests` and `fortisauth_token_tests`, then run CTest.
+
+### Product access v1
+
+The optional OpenSSL adapter in [product.hpp](include/fortisauth/product.hpp)
+checks a canonical service JWT from the account issuer with service
+`product.access`. The verifier supplies the expected product audience,
+trusted Ed25519 public key, current Unix time and lowercase SHA-256 digest
+of the authenticated device's DER SubjectPublicKeyInfo. The signed data is
+exactly 99 ASCII bytes, consisting of the 64-character digest, one space,
+a random 32-character lowercase hexadecimal proof ID, one space and a
+single device-limit digit from 1 through 9. The VPN accepts at most three.
+The caller must authenticate key possession and enforce revocation,
+service policy and route exclusivity. See the [synthetic compatibility
+vector](tests/service_token_test.cpp).

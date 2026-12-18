@@ -51,3 +51,7 @@ if (challenge.Accept(receivedProof, currentTime())) checkServicePermissions();
 The example omits transport and enrollment. Read the [protocol and deployment notes](docs/protocol.md) and [tests](tests/auth_test.cpp) before integrating.
 
 [Apache 2.0](LICENSE) · [Upstream notices](NOTICE) · [Dependency inventory](third_party/crypto/MANIFEST.json)
+
+## Integrations
+
+See the [integration and review guide](docs/integration.md) for Node OS and Node registration, QR pairing and the optional FortisWire service JWT. To run the OpenSSL 3 adapter tests, configure with `-DFORTISAUTH_TEST_SERVICE_TOKEN=ON`, build both `fortisauth_tests` and `fortisauth_token_tests`, then run CTest.

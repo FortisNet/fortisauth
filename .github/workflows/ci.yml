@@ -1,0 +1,24 @@
+name: Verify FortisAuth
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        mode: [Release, Debug]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Configure
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          flags=""
+          if [[ "$MODE" == Debug ]]; then flags="-fsanitize=address -fno-omit-frame-pointer"; fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$MODE" -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+      - run: cmake --build build --parallel 4 --target fortisauth_tests
+      - run: ctest --test-dir build --output-on-failure

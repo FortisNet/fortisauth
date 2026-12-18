@@ -1,0 +1,1 @@
+Use C++23 for first-party code and tests. Keep vendored reference sources unchanged and preserve upstream notices. Keep secret storage in the platform key service. Do not add credentials, personal data or production transcripts to tests. Run release and AddressSanitizer tests before publishing. Require compatibility vectors and explicit versioning for any wire format change.

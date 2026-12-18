@@ -230,6 +230,10 @@ std::array<uint8_t, 16> MachineId(View public_key) {
 }
 
 void CloneEvidence() {
+  const auto digest = NextHead({}, {1, 2, Algorithm::Secp256k1, "gossip", {}});
+  Expect(Bytes(digest.begin(),digest.end()) ==
+         Hex("e9102cf065304b80611fd4821c014c2446f90f9c3cfc6f5718eca689dc1f721b"),
+         "signing log framing against OpenSSL");
   const auto k1 = Generate(Algorithm::Secp256k1);
   auto record = [&k1](std::string_view message, const Stamp& stamp) {
     const Bytes m(message.begin(), message.end());

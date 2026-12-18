@@ -1,5 +1,5 @@
 // A synthetic account-page signing fixture. No private key is stored.
-#include <fortisauth/service_token.hpp>
+#include <fortisauth/product.hpp>
 #include <array>
 #include <stdexcept>
 
@@ -10,6 +10,15 @@ int main() {
   const auto check = [](bool result) {
     if (!result) throw std::runtime_error("service credential mismatch");
   };
+  const std::array<unsigned char,32> product_key{37,247,186,156,209,162,205,37,243,25,54,98,160,226,255,171,218,49,119,12,233,185,220,184,58,30,41,75,132,86,188,238};
+  const std::string product_token = "eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiZm9ydGlzYXV0aC1zZXJ2aWNlLXYxK2p3dCJ9.eyJpc3MiOiJodHRwczovL2FjY291bnQuZm9ydGlzbmV0LmlvIiwiYXVkIjoidnBuIiwic2VydmljZSI6InByb2R1Y3QuYWNjZXNzIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDA5MDAsImRhdGEiOiJmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIDMifQ.w763jH4VNL57l_Npf3go8tawflE7Udgwlj8z_nMk_gKkSSDIia-w9yMrU2JbAYKydSpLQpen77yvJUAEPzEKBA";
+  auto product = [&](std::string_view audience, char identity, long long at) {
+    return fortis::auth::VerifyProduct(product_token, product_key, audience, std::string(64,identity), at);
+  };
+  const auto grant = product("vpn",'f',1800000000);
+  check(grant && grant->id==std::string(32,'0') && grant->device_limit==3 && grant->expires==1800000900);
+  check(!product("vpn",'f',1800000900) && !product("vpn",'f',1799999999));
+  check(!product("ai",'f',1800000000) && !product("vpn",'a',1800000000));
   auto verify = [&](std::string_view token, long long now) {
     return VerifyServiceToken(token, key, "vpn.grants", "192.0.2.1", now);
   };

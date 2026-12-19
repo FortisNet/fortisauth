@@ -21,5 +21,5 @@ jobs:
           flags=""
           if [[ "$MODE" == Debug ]]; then flags="-fsanitize=address -fno-omit-frame-pointer"; fi
           cmake -S . -B build -DFORTISAUTH_TEST_SERVICE_TOKEN=ON -DCMAKE_BUILD_TYPE="$MODE" -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
-      - run: cmake --build build --parallel 4 --target fortisauth_tests fortisauth_token_tests
+      - run: cmake --build build --parallel 4 --target fortisauth_tests fortisauth_token_tests fortisauth_authority_tests
       - run: ctest --test-dir build --output-on-failure

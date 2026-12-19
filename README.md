@@ -5,7 +5,11 @@ FortisAuth is a C++23 library for checking identity and signed permissions acros
 - **Authentication** asks whether the connecting device controls the private key it claims to own.
 - **Authorization** asks whether that device may use the VPN right now.
 
+The [default direct VPN profile](#default-vpn-device-binding-and-optional-dual-authority) uses SQIsign-V for a post-quantum enrollment signature and P-256 for live device authentication.
+
 Imagine that you have a VPN subscription on your phone and want to add your laptop. **Your phone approves the laptop. The laptop creates its own key. The account publisher signs a separate, short-lived permission for the laptop.** You can later revoke the laptop without copying or replacing the phone's private key.
+
+**Architecture guide** · [View the five diagrams](docs/access-flow.md) · [Local routes, signed device registry and trust guide](docs/local-gateway.md) · [Earlier design PDF](docs/fortisauth-flow.pdf)
 
 [First connection](#first-connection) · [Inside a JWT](#inside-a-product-jwt) · [Add a device](#add-a-device-by-qr-code) · [Delegation](#can-one-jwt-sign-another-jwt) · [Renewal](#renewal-and-revocation) · [Failover](#gateway-allocation-and-failover) · [Build](#build-and-test)
 
@@ -54,13 +58,14 @@ sequenceDiagram
     App->>API: POST /v1/vpn/challenge
     API-->>App: One-time random challenge
     App->>API: POST /v1/vpn/bind with key, signature and product
-    API->>API: Check session, entitlement and capacity
+    API->>API: Check session, signed registry, entitlement and quota
     API->>Issuer: Queue an eligible request
     Issuer-->>API: Signed product JWT and client certificate
-    API-->>App: Credential, gateway pins and assigned slot
+    API-->>App: Device-bound VPN credential
+    App->>App: Load catalogue pins under the provisioned gateway CA
     App->>GW: Establish DTLS and prove possession of the key
     App->>GW: Send JWT inside the encrypted control channel
-    GW->>GW: Check signature, key, time and withdrawals
+    GW->>GW: Check signature, key, time and withdrawals. Claim local route
     alt All checks pass
         GW-->>App: Activate the tunnel route
     else Access denied
@@ -125,7 +130,7 @@ The [service verifier](include/fortisauth/service_token.hpp) accepts up to 4,096
 ```mermaid
 flowchart TD
     A["Authenticate the peer in DTLS"] --> B{"Expected signature, issuer, type and audience?"}
-    B -->|Yes| C{"Issued already, unexpired and lifetime at most 900 seconds?"}
+    B -->|Yes| C{"Issued already, unexpired and within the signed service lifetime limit?"}
     C -->|Yes| D{"Authenticated key matches the fingerprint?"}
     D -->|Yes| E{"Valid VPN limit, fresh checkpoint and proof still allowed?"}
     E -->|Yes| F{"Local slot available to this device?"}
@@ -213,7 +218,7 @@ sequenceDiagram
     participant GW as Gateway
     VPN->>VPN: Wake with about 290 seconds remaining
     VPN->>API: POST /v1/vpn/renew with proof ID, key and signature
-    API->>API: Verify device, parent, session, plan and slot
+    API->>API: Verify device, parent, session, registry and plan
     alt Still eligible and expiry can advance
         API->>Pub: Request one successor
         Pub-->>API: New device-bound JWT and certificate
@@ -230,7 +235,7 @@ The native Android VPN service and Apple packet tunnel can renew while the Flutt
 
 | Clock | What happens |
 | --- | --- |
-| Up to 15 minutes | A proof ends at the earliest of the token limit, account session expiry and subscription expiry |
+| Up to 15 minutes for `product.access`, one hour for VPN-only `product.session` | A proof ends at the earliest of the token limit, account session expiry and subscription expiry |
 | About 290 seconds left | The running tunnel attempts renewal. It can retry after 30 seconds |
 | At expiry | The old proof stops working. A device that missed renewal needs a fresh signed-in bind |
 | About every 20 seconds | The staged publisher targets a new signed gateway checkpoint. Delivery can take longer |
@@ -240,11 +245,11 @@ A **checkpoint** is a signed update for one gateway. The `D1` marker enables dir
 
 ## Gateway allocation and failover
 
-The account service reserves the same slot on both members of a gateway pair. A slot determines the tunnel address. The app authenticates both connections, but only the active connection reads the device's outgoing packets. The standby uses a separate health check. **Two paths for one device consume one device allowance.**
+Each gateway allocates a free route independently after authentication. Virtual slot 29 keeps the app address stable even if the two local routes differ. The app authenticates both connections, but only the active connection reads the device's outgoing packets. The standby uses a separate health check. **Two paths for one device consume one device allowance.**
 
 ```mermaid
 flowchart LR
-    Device["Laptop with one device key"] -->|Active traffic| A["London 01, slot 29"]
+    Device["Laptop with one device key"] -->|Active traffic| A["London 01, local slot 30"]
     Device -.->|Authenticated standby| B["London 02, slot 29"]
     A --> Internet["Internet"]
     A -.->|If the active path fails| Switch["App checks standby health"]
@@ -252,7 +257,7 @@ flowchart LR
     B -->|After promotion| Internet
 ```
 
-A requested gateway keeps the allocation in its pair. With no preference, the allocator can try another configured pair when the first is full. It locks each pair during allocation so simultaneous requests cannot claim the same free slot. The current London configuration has three direct slots, 29–31, and reserves slot 32 for monitoring. **Pool capacity and the customer's device limit are separate rules.** The product JWT contains no slot or gateway IP. Each gateway enforces local ownership.
+The [registry and trust guide](docs/local-gateway.md) explains the signature chain, the three-device limit and key rotation. The account hosts the ordered device history. Owners sign each revision with their passkey. The catalogue supplies public endpoint groups. Each gateway has up to three direct IPv4 routes in the current configuration, with slot 32 reserved for monitoring. A full gateway refuses new admissions without evicting a device. The JWT carries no route or gateway address.
 
 | Failure | Expected behavior |
 | --- | --- |
@@ -322,3 +327,31 @@ ctest --test-dir build-jwt --output-on-failure
 In [the token test](tests/service_token_test.cpp), look for `product("vpn",'f',1800000000)`. Change the audience to `ai`, the fingerprint character to `a`, or the time to `1800000900`. Predict which checks fail before reading the assertions.
 
 [Integration guide](docs/integration.md) · [Machine challenge specification](docs/protocol.md) · [Monitor qualification](docs/monitor-qualification.md) · [Apache 2.0](LICENSE) · [Upstream notices](NOTICE) · [Dependency inventory](third_party/crypto/MANIFEST.json)
+
+## Default VPN device binding and optional dual authority
+
+**New direct VPN enrollments use SQIsign-V by default.** The app signs its P-256 public key once with SQIsign-V. The account owner approves the binding with a passkey. The gateway verifies the binding and matches it to the signed account token. This adds a post-quantum signature to enrollment without a SQIsign operation on every packet.
+
+The online account signature and live P-256 proof still matter. Copying a reusable binding does not prove that the sender currently holds the SQIsign key. The UDP tunnel still uses classical ephemeral key exchange, so this profile does not provide post-quantum confidentiality for recorded VPN traffic.
+
+The device signs once at enrollment. The owner signs the registry revision with a passkey. The account issues a certificate and a signed authorization token. During each handshake the device proves possession of its P-256 private key. The gateway can verify these checks locally while its withdrawal checkpoint is fresh.
+
+```mermaid
+sequenceDiagram
+    participant D as Device
+    participant A as Account
+    participant O as Owner
+    participant G as Gateway
+    D->>A: P-256 public key and SQIsign-V binding
+    O->>A: Approve registry revision with passkey
+    A->>D: Ten-day certificate and short-lived JWT
+    D->>G: Certificate, P-256 handshake and JWT
+    G->>G: Check binding, token, expiry and withdrawals
+    G->>D: Admit to a local route if authorized
+```
+
+[Binding v1](device/binding.cpp) signs the ASCII domain `FortisAuth/device-binding/v1/account.fortisnet.io/vpn/P256/SQIsign-V`, one LF byte and the 91-byte DER P-256 SubjectPublicKeyInfo. The proof contains version byte 1, a 169-byte SQIsign-V public key and a 406-byte signature. The account records it against the original device digest. The certificate carries those 576 bytes under noncritical OID `2.25.230453399895180247224528693288108241981`. For hybrid admission the JWT identifies SHA-256 of the DER key followed by the exact binding. Plain admission uses SHA-256 of the DER key alone.
+
+The gateway caches only successful binding checks, up to 128 per thread for five minutes. The reusable signature attests to the enrollment binding. Live possession is checked through P-256. Replacing the binding requires signed removal and new approval. The three-device limit remains in force.
+
+[Product verification](include/fortisauth/product.hpp) accepts the original 900-second `product.access` profile and the default direct VPN `product.session` profile capped at 3,600 seconds. Both require a valid account signature and matching device. [Authority v2](include/fortisauth/authority.hpp) adds an independently pinned ML-DSA-87 verification key to the offline Ed25519 root. Both signatures are mandatory with that pin set. Online JWTs continue to use Ed25519.

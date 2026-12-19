@@ -322,3 +322,25 @@ ctest --test-dir build-jwt --output-on-failure
 In [the token test](tests/service_token_test.cpp), look for `product("vpn",'f',1800000000)`. Change the audience to `ai`, the fingerprint character to `a`, or the time to `1800000900`. Predict which checks fail before reading the assertions.
 
 [Integration guide](docs/integration.md) · [Machine challenge specification](docs/protocol.md) · [Monitor qualification](docs/monitor-qualification.md) · [Apache 2.0](LICENSE) · [Upstream notices](NOTICE) · [Dependency inventory](third_party/crypto/MANIFEST.json)
+
+## Default VPN device binding
+
+**New direct VPN enrollments in the staged client use SQIsign-V by default.** The app signs its P-256 public key once with SQIsign-V. The account owner approves the binding with a passkey. The gateway verifies the binding and matches it to the signed account token. This adds a post-quantum signature to enrollment without a SQIsign operation on every packet.
+
+The online account signature and live P-256 proof still matter. Copying a reusable binding does not prove that the sender currently holds the SQIsign key. The UDP tunnel still uses classical ephemeral key exchange, so this profile does not provide post-quantum confidentiality for recorded VPN traffic.
+
+The device signs once at enrollment. The owner signs the registry revision with a passkey. The account issues a certificate and a signed authorization token. During each handshake the device proves possession of its P-256 private key. The gateway can verify these checks locally while its withdrawal checkpoint is fresh.
+
+```mermaid
+sequenceDiagram
+    participant D as Device
+    participant A as Account
+    participant O as Owner
+    participant G as Gateway
+    D->>A: P-256 public key and SQIsign-V binding
+    O->>A: Approve registry revision with passkey
+    A->>D: Ten-day certificate and short-lived JWT
+    D->>G: Certificate, P-256 handshake and JWT
+    G->>G: Check binding, token, expiry and withdrawals
+    G->>D: Admit to a local route if authorized
+```

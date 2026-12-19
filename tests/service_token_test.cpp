@@ -1,3 +1,4 @@
+#include <fortisauth/authority.hpp>
 // A synthetic account-page signing fixture. No private key is stored.
 #include <fortisauth/product.hpp>
 #include <array>
@@ -10,6 +11,16 @@ int main() {
   const auto check = [](bool result) {
     if (!result) throw std::runtime_error("service credential mismatch");
   };
+  const std::string root = "604708c4ee94bcab85c9c19e58f76e0c4ec4fa1d9689cfff708e8832393dcd3e";
+  const std::string bundle = "FortisAuth-Authority-v1 https://account.fortisnet.io vpn 42 1800000000 1800000100 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n495db2a1899408426bd09597d819d174ea2081c8ba15efadcb2abc8a2ca5b4328acac9ef964fa6da48bb0bde571ab7d01bb1f8bed54b5e011c8da18baffc2406\n";
+  const auto keys = fortis::auth::AuthenticateAuthority(bundle,root);
+  check(keys && keys->revision==42 && keys->current(1800000000) &&
+        !keys->current(1800000100) && !keys->current(1799999999));
+  check(!fortis::auth::AuthenticateAuthority(bundle,std::string(64,'c')));
+  check(!fortis::auth::AuthenticateAuthority(bundle+"x",root));
+  auto tampered=bundle;
+  tampered[60]^=1;
+  check(!fortis::auth::AuthenticateAuthority(tampered,root));
   const std::array<unsigned char,32> product_key{37,247,186,156,209,162,205,37,243,25,54,98,160,226,255,171,218,49,119,12,233,185,220,184,58,30,41,75,132,86,188,238};
   const std::string product_token = "eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiZm9ydGlzYXV0aC1zZXJ2aWNlLXYxK2p3dCJ9.eyJpc3MiOiJodHRwczovL2FjY291bnQuZm9ydGlzbmV0LmlvIiwiYXVkIjoidnBuIiwic2VydmljZSI6InByb2R1Y3QuYWNjZXNzIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDA5MDAsImRhdGEiOiJmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIDMifQ.w763jH4VNL57l_Npf3go8tawflE7Udgwlj8z_nMk_gKkSSDIia-w9yMrU2JbAYKydSpLQpen77yvJUAEPzEKBA";
   auto product = [&](std::string_view audience, char identity, long long at) {

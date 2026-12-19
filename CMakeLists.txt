@@ -16,18 +16,7 @@ function(fortis_config target)
 endfunction()
 fortis_config(mbedcrypto)
 
-set(crypto "${CMAKE_CURRENT_SOURCE_DIR}/third_party/crypto")
-set(sqi "${crypto}/sqisign")
-file(GLOB_RECURSE sqi_sources CONFIGURE_DEPENDS "${sqi}/src/*.c")
-add_library(fortisauth_sqi OBJECT ${sqi_sources})
-target_compile_definitions(fortisauth_sqi PRIVATE NDEBUG ENABLE_SIGN HAVE_UINT128 RADIX_64
-  SQISIGN_BUILD_TYPE_REF SQISIGN_GF_IMPL_REF SQISIGN_VARIANT=p664_17 RANDOMBYTES_SYSTEM)
-foreach(dir include src/common/generic/include src/ec/ref/include src/gf/ref/include
-  src/gf/ref/p664_17/include src/hd/ref/include src/id2iso/ref/include src/mp/ref/include
-  src/nistapi/p664_17 src/precomp/ref/p664_17/include src/quaternion/ref/include
-  src/quaternion/ref/lvlx/internal_quaternion_headers src/signature/ref/include src/verification/ref/include)
-  target_include_directories(fortisauth_sqi PRIVATE "${sqi}/${dir}")
-endforeach()
+include(device/sources.cmake)
 set(ml "${crypto}/mldsa/ref")
 add_library(fortisauth_ml OBJECT)
 foreach(unit sign packing polyvec poly ntt reduce rounding fips202 symmetric-shake)
@@ -64,4 +53,13 @@ if(PROJECT_IS_TOP_LEVEL AND FORTISAUTH_TEST_SERVICE_TOKEN)
   target_include_directories(fortisauth_token_tests PRIVATE include)
   target_link_libraries(fortisauth_token_tests PRIVATE OpenSSL::Crypto)
   add_test(NAME service_token COMMAND fortisauth_token_tests)
+endif()
+
+if(PROJECT_IS_TOP_LEVEL AND FORTISAUTH_TEST_SERVICE_TOKEN)
+  add_executable(fortisauth_authority_tests tests/authority_test.cpp)
+  target_compile_features(fortisauth_authority_tests PRIVATE cxx_std_23)
+  target_include_directories(fortisauth_authority_tests PRIVATE include)
+  target_link_libraries(fortisauth_authority_tests PRIVATE OpenSSL::Crypto)
+  add_test(NAME hybrid_authority COMMAND fortisauth_authority_tests)
+  set_tests_properties(hybrid_authority PROPERTIES SKIP_RETURN_CODE 77)
 endif()

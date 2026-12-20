@@ -1,5 +1,7 @@
 # FortisAuth
 
+[AI agents · C++23 SDK and headless CLI](docs/agents.md) covers passkey-approved permissions, workload identities and single-use control requests in the local lab.
+
 FortisAuth is a C++23 library for checking identity and signed permissions across FortisNet. A VPN connection illustrates the two questions it helps answer.
 
 - **Authentication** asks whether the connecting device controls the private key it claims to own.

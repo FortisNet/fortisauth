@@ -13,12 +13,22 @@ inline std::string lease_message(const Request& request) {
   if(request.operation!="vpn.connect") throw std::invalid_argument("lease requires connect");
   return "FortisAuth agent lease v2\n"+request.data();
 }
+inline bool valid_previous(const Request& req,std::string_view previous) {
+  return previous.size()==64 && previous!=req.nonce &&
+    previous.find_first_not_of("0123456789abcdef")==previous.npos;
+}
+inline std::string renewal_message(const Request& req,std::string_view previous) {
+  if(req.operation!="vpn.connect" || !valid_previous(req,previous))
+    throw std::invalid_argument("invalid renewal");
+  return "FortisAuth agent renewal v3\n"+req.data()+" "+std::string(previous);
+}
 inline std::optional<Lease> inspect_lease(std::string_view jwt,
-    std::span<const unsigned char> issuer,const Request& request,long long now) {
+    std::span<const unsigned char> issuer,const Request& request,long long now,std::string_view previous={}) {
   if(!request.valid() || request.operation!="vpn.connect")return {};
-  const auto token=VerifyServiceToken(jwt,issuer,"agent.v2","vpn-control",now);
+  if(!previous.empty() && !valid_previous(request,previous))return {};
+  const auto token=VerifyServiceToken(jwt,issuer,previous.empty()?"agent.v2":"agent.v3","vpn-control",now);
   if(!token || token->expires-token->issued>60)return {};
-  const auto prefix=request.data()+" ";
+  const auto prefix=request.data()+" "+(previous.empty()?"":std::string(previous)+" ");
   if(!token->data.starts_with(prefix))return {};
   std::string_view fields(token->data);
   fields.remove_prefix(prefix.size());

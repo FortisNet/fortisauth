@@ -98,6 +98,19 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa vpn.connect GB 
 
 The SDK in `agent_lease.hpp` rejects extra fields, noncanonical decimals, unexpected requests and lifetimes over 60 seconds. Use `authorize_lease` with a one-use challenge. The CLI's `inspect-lease` only inspects. For every active tunnel the controller must check both the deadline and available bytes when forwarding. A new lease needs a new challenge and another credit.
 
+## Renewal v3
+
+The long-running local CLI command `fortisauth-agent renew REGION ISSUER PORT` uses the same FD 3 key pipe as lease issuance. It accepts one line containing a previous challenge, a space and a fresh challenge. A trusted controller sends that line on its private signing socket. The signer verifies a successful response before writing the JWT and LF. Failure terminates the signer. No secrets belong in command arguments.
+
+The signed input has no trailing newline. This vector uses a new challenge of 64 b characters and an existing challenge of 64 c characters. The signature covers the fresh challenge first.
+
+```text
+FortisAuth agent renewal v3
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa vpn.connect GB bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+```
+
+POST the v2 fields plus `previous`. The service is `agent.v3`, audience `vpn-control`, and data is the second line followed by a space, rate, space and quota. The SDK requires the expected predecessor as the final argument to `inspect_lease`. A renewal cannot open a new tunnel. A v2 grant cannot renew one. The account atomically replaces the old challenge hash on the original reservation. A new grant after revocation has a new identifier and cannot continue that chain.
+
 ## Optional hybrid second factor
 
 The separately tested SDK in `agent_hybrid.hpp` links against both FortisAuth::agent and FortisAuth::auth. A trusted provisioning service must pin both public keys alongside the Ed25519 workload identity. Use `authorize_hybrid` exclusively where required. Never retry a failed proof with the single-signature path.

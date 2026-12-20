@@ -85,7 +85,7 @@ int main(int argc,char** argv) try {
     if(lease ? !agent::inspect_lease(jwt.data(),parse(argv[2]),req,std::time(nullptr)) : !agent::inspect(jwt.data(),parse(argv[2]),req,std::time(nullptr)))return 1;
     std::cout<<R"({"valid":true,"consumed":false})"<<'\n';return 0;
   }
-  if((cmd=="register" && argc==2) || (cmd=="prove" && argc==5) || ((cmd=="authorize" || cmd=="lease") && (argc==6 || argc==7))) {
+  if((cmd=="renew" && argc==5) || (cmd=="register" && argc==2) || (cmd=="prove" && argc==5) || ((cmd=="authorize" || cmd=="lease") && (argc==6 || argc==7))) {
     auto private_key=key();
     std::array<unsigned char,32> pub{};
     size_t n=pub.size();
@@ -94,7 +94,6 @@ int main(int argc,char** argv) try {
     if(cmd=="register") {
       std::cout<<R"({"identity":")"<<id<<R"(","version":1})"<<'\n';return 0;
     }
-    const agent::Request req{id,argv[2],argv[3],argv[4]};
     const auto sign=[&](std::string_view input){
       std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),EVP_MD_CTX_free);
       agent::Signature sig{};
@@ -104,6 +103,27 @@ int main(int argc,char** argv) try {
           size!=sig.size())throw std::runtime_error("signature failed");
       return sig;
     };
+    if(cmd=="renew"){
+      if(isatty(STDOUT_FILENO))throw std::runtime_error("private pipe required");
+      const auto issuer=parse(argv[3]);
+      std::array<char,131> line{};
+      while(std::cin.getline(line.data(),line.size())){
+        std::string_view fields(line.data());
+        if(fields.size()!=129 || fields[64]!=' ')return 1;
+        const agent::Request req{id,"vpn.connect",argv[2],std::string(fields.substr(65))};
+        const auto previous=fields.substr(0,64);
+        auto signature=agent::hex(sign(agent::renewal_message(req,previous)));
+        std::ostringstream json;
+        json<<R"({"identity":")"<<id<<R"(","operation":"vpn.connect","region":")"<<req.region
+            <<R"(","nonce":")"<<req.nonce<<R"(","previous":")"<<previous
+            <<R"(","lease":true,"signature":")"<<signature<<R"("})";
+        auto token=exchange_local(json.str(),argv[4]);
+        if(!agent::inspect_lease(token,issuer,req,std::time(nullptr),previous))return 1;
+        std::cout<<token<<std::endl;
+      }
+      return std::cin.eof()?0:1;
+    }
+    const agent::Request req{id,argv[2],argv[3],argv[4]};
     const auto proof=agent::hex(sign(lease?agent::lease_message(req):req.message()));
     std::ostringstream json;
     json<<R"({"identity":")"<<id<<R"(","operation":")"<<req.operation<<R"(","region":")"
@@ -118,7 +138,7 @@ int main(int argc,char** argv) try {
     }
     return 0;
   }
-  std::cerr<<"fortisauth-agent register | challenge | prove OP REGION NONCE | authorize/lease OP REGION NONCE ISSUER [PORT] | inspect/inspect-lease ISSUER ID OP REGION NONCE\n";
+  std::cerr<<"fortisauth-agent register | renew REGION ISSUER PORT | challenge | prove OP REGION NONCE | authorize/lease OP REGION NONCE ISSUER [PORT] | inspect/inspect-lease ISSUER ID OP REGION NONCE\n";
   return 2;
 } catch(const std::exception& e) {
   std::cerr<<e.what()<<'\n';return 1;

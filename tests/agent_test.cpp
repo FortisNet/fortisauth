@@ -12,10 +12,10 @@ int main(){
   std::unique_ptr<EVP_PKEY,decltype(&EVP_PKEY_free)> key(EVP_PKEY_Q_keygen(nullptr,nullptr,"ED25519"),EVP_PKEY_free);
   std::array<unsigned char,32> issuer{};size_t n=32;
   check(key && EVP_PKEY_get_raw_public_key(key.get(),issuer.data(),&n)==1);
-  auto token=[&](int ttl,std::string limits=""){
+  auto token=[&](int ttl,std::string limits="",bool renewal=false){
     using jwt_detail::encode;
     auto head=encode(R"({"alg":"Ed25519","typ":"fortisauth-service-v1+jwt"})");
-    auto body=encode(std::string(R"({"iss":"https://account.fortisnet.io","aud":"vpn-control","service":")"+std::string(limits.empty()?"agent.v1":"agent.v2")+R"(","iat":100,"exp":)")+
+    auto body=encode(std::string(R"({"iss":"https://account.fortisnet.io","aud":"vpn-control","service":")"+std::string(renewal?"agent.v3":limits.empty()?"agent.v1":"agent.v2")+R"(","iat":100,"exp":)")+
       std::to_string(100+ttl)+R"(,"data":")"+req.data()+limits+"\"}");
     auto wire=head+"."+body;
     std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),EVP_MD_CTX_free);
@@ -43,6 +43,15 @@ int main(){
   check(!a::inspect_lease(token(60),issuer,req,110));
   for(auto limits:{" 1500 0"," 1499 1500"," 01500 1500"," 1500 7500000001"," 1500 1500 extra"})
     check(!a::authorize_lease(token(60,limits),issuer,req,110,consume));
+  const std::string previous(64,'c');
+  check(a::renewal_message(req,previous)=="FortisAuth agent renewal v3\n"+req.data()+" "+previous);
+  const auto extension=token(60," "+previous+" 1500 30000",true);
+  check(!a::inspect_lease(extension,issuer,req,110));
+  check(!a::inspect_lease(extension,issuer,req,110,std::string(64,'d')));
+  check(!a::inspect_lease(extension,issuer,req,110,req.nonce));
+  check(!a::inspect_lease(extension,issuer,req,160,previous));
+  auto continued=a::inspect_lease(extension,issuer,req,110,previous);
+  check(continued && continued->bytes==30000);
   const auto lease=token(60," 1500 7500000000");
   check(!a::inspect(lease,issuer,req,110));
   check(!a::inspect_lease(lease,issuer,req,160));

@@ -1,4 +1,4 @@
-#include "fortisauth/agent.hpp"
+#include "fortisauth/agent_lease.hpp"
 #include <iostream>
 #include <curl/curl.h>
 #include <sstream>
@@ -76,15 +76,16 @@ int main(int argc,char** argv) try {
   if(cmd=="challenge" && argc==2) {
     std::cout<<agent::challenge()<<'\n';return 0;
   }
-  if(cmd=="inspect" && argc==7) {
+  const bool lease=cmd=="lease" || cmd=="inspect-lease";
+  if((cmd=="inspect" || cmd=="inspect-lease") && argc==7) {
     const agent::Request req{argv[3],argv[4],argv[5],argv[6]};
     std::array<char,4098> jwt{};
     if(!std::cin.getline(jwt.data(),jwt.size()))return 1;
     // Inspection only. Enforcement requires the SDK's shared replay store.
-    if(!agent::inspect(jwt.data(),parse(argv[2]),req,std::time(nullptr)))return 1;
+    if(lease ? !agent::inspect_lease(jwt.data(),parse(argv[2]),req,std::time(nullptr)) : !agent::inspect(jwt.data(),parse(argv[2]),req,std::time(nullptr)))return 1;
     std::cout<<R"({"valid":true,"consumed":false})"<<'\n';return 0;
   }
-  if((cmd=="register" && argc==2) || (cmd=="prove" && argc==5) || (cmd=="authorize" && (argc==6 || argc==7))) {
+  if((cmd=="register" && argc==2) || (cmd=="prove" && argc==5) || ((cmd=="authorize" || cmd=="lease") && (argc==6 || argc==7))) {
     auto private_key=key();
     std::array<unsigned char,32> pub{};
     size_t n=pub.size();
@@ -94,7 +95,7 @@ int main(int argc,char** argv) try {
       std::cout<<R"({"identity":")"<<id<<R"(","version":1})"<<'\n';return 0;
     }
     const agent::Request req{id,argv[2],argv[3],argv[4]};
-    const auto proof=agent::prove(req,[&](std::string_view input){
+    const auto sign=[&](std::string_view input){
       std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),EVP_MD_CTX_free);
       agent::Signature sig{};
       size_t size=sig.size();
@@ -102,21 +103,22 @@ int main(int argc,char** argv) try {
           EVP_DigestSign(ctx.get(),sig.data(),&size,reinterpret_cast<const unsigned char*>(input.data()),input.size())!=1 ||
           size!=sig.size())throw std::runtime_error("signature failed");
       return sig;
-    });
+    };
+    const auto proof=agent::hex(sign(lease?agent::lease_message(req):req.message()));
     std::ostringstream json;
     json<<R"({"identity":")"<<id<<R"(","operation":")"<<req.operation<<R"(","region":")"
-        <<req.region<<R"(","nonce":")"<<req.nonce<<R"(","signature":")"<<proof<<"\"}";
+        <<req.region<<R"(","nonce":")"<<req.nonce<<R"(","signature":")"<<proof<<"\"" <<(lease?",\"lease\":true}":"}");
     if(cmd=="prove")std::cout<<json.str()<<'\n';
     else {
       if(isatty(STDOUT_FILENO))throw std::runtime_error("pipe the token to the resource");
       const auto issuer=parse(argv[5]);
       const auto token=exchange_local(json.str(),argc==7?argv[6]:"8780");
-      if(!agent::inspect(token,issuer,req,std::time(nullptr)))return 1;
+      if(lease ? !agent::inspect_lease(token,issuer,req,std::time(nullptr)) : !agent::inspect(token,issuer,req,std::time(nullptr)))return 1;
       std::cout<<token<<'\n';
     }
     return 0;
   }
-  std::cerr<<"fortisauth-agent register | challenge | prove OP REGION NONCE | authorize OP REGION NONCE ISSUER [PORT] | inspect ISSUER ID OP REGION NONCE\n";
+  std::cerr<<"fortisauth-agent register | challenge | prove OP REGION NONCE | authorize/lease OP REGION NONCE ISSUER [PORT] | inspect/inspect-lease ISSUER ID OP REGION NONCE\n";
   return 2;
 } catch(const std::exception& e) {
   std::cerr<<e.what()<<'\n';return 1;
